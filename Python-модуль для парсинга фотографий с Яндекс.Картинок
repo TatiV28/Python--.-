@@ -1,0 +1,81 @@
+import requests
+from bs4 import BeautifulSoup
+import os
+from urllib.parse import quote
+
+class YandexImageParser:
+    """Класс для загрузки изображений с Яндекс.Картинок по заданному запросу."""
+    
+    def __init__(self, save_dir='yandex_images'):
+        """Инициализация парсера с указанием директории для сохранения."""
+        self.save_dir = save_dir
+        self.base_url = "https://yandex.ru/images/search"
+        self.headers = {
+            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+        }
+
+    def _create_directory(self):
+        """Создает директорию для сохранения изображений, если она не существует."""
+        if not os.path.isdir(self.save_dir):
+            os.makedirs(self.save_dir)
+            print(f"Создана директория: {self.save_dir}")
+
+    def _fetch_page(self, search_query):
+        """Отправляет запрос на Яндекс.Картинки и возвращает HTML-содержимое."""
+        encoded_query = quote(search_query)
+        search_url = f"{self.base_url}?text={encoded_query}"
+        try:
+            response = requests.get(search_url, headers=self.headers, timeout=10)
+            response.raise_for_status()
+            return response.text
+        except requests.RequestException as err:
+            print(f"Ошибка при запросе страницы: {err}")
+            return None
+
+    def _parse_images(self, html_content):
+        """Извлекает URL-адреса изображений из HTML."""
+        if not html_content:
+            return []
+        soup = BeautifulSoup(html_content, 'html.parser')
+        image_elements = soup.select('img.serp-item__thumb')
+        image_urls = []
+        for element in image_elements:
+            src = element.get('src')
+            if src:
+                if src.startswith('//'):
+                    src = 'https:' + src
+                image_urls.append(src)
+        return image_urls
+
+    def _download_image(self, url, index):
+        """Скачивает изображение по URL и сохраняет его."""
+        try:
+            image_response = requests.get(url, timeout=10)
+            image_response.raise_for_status()
+            file_path = os.path.join(self.save_dir, f'img_{index:03d}.jpg')
+            with open(file_path, 'wb') as file:
+                file.write(image_response.content)
+            print(f"Успешно сохранено: {file_path}")
+        except requests.RequestException as err:
+            print(f"Ошибка при скачивании изображения {index}: {err}")
+
+    def download_images(self, query):
+        """Основной метод для парсинга и скачивания изображений."""
+        self._create_directory()
+        html_content = self._fetch_page(query)
+        image_urls = self._parse_images(html_content)
+        
+        if not image_urls:
+            print("Изображения не найдены.")
+            return
+        
+        for idx, url in enumerate(image_urls):
+            self._download_image(url, idx)
+
+def main():
+    """Точка входа для запуска парсера."""
+    parser = YandexImageParser(save_dir="downloaded_yandex_images")
+    parser.download_images("python programming")
+
+if __name__ == "__main__":
+    main()
